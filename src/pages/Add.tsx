@@ -25,8 +25,8 @@ export function AddPage({ filamentId }: { filamentId?: string }) {
   const [pick, setPick] = useState(-1) // indice nei colori del preset, -1 nessuno, -2 personalizzato
   const [own, setOwn] = useState({ name: '', colors: ['#2f9e4c'] })
   const [capacity, setCapacity] = useState(preset.weight)
-  const [state, setState] = useState<'nuova' | 'aperta'>(fixed ? 'aperta' : 'nuova')
-  const [left, setLeftGrams] = useState(Math.round(preset.weight / 2))
+  const [state, setState] = useState<'nuova' | 'aperta'>('nuova')
+  const [left, setLeftGrams] = useState(preset.weight)
   const [count, setCount] = useState(1)
   const [min, setMin] = useState(memo.min)
 
@@ -35,17 +35,20 @@ export function AddPage({ filamentId }: { filamentId?: string }) {
       : pick >= 0 ? { name: preset.colors[pick][0], colors: preset.colors[pick].slice(1) } : null
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
   const existing = fixed ?? (chosen && list.find((f) => f.type === type && same(f.brand, brand) && same(f.name, chosen.name)))
-  const ready = !!chosen?.name && !!brand.trim() && (state === 'nuova' || left > 0)
+  const ready = !!chosen?.name && !!brand.trim() && left > 0
   const colors = chosen?.colors ?? ['#c9cecd']
 
   const colorBlock = useRef<HTMLElement>(null)
   const chooseType = (id: string) => {
     const w = presetOf(id).weight
-    setType(id); setPick(pick === -2 ? -2 : -1); setCapacity(w); setLeftGrams(Math.round(w / 2))
+    setType(id); setPick(pick === -2 ? -2 : -1); setCapacity(w); setLeftGrams(state === 'nuova' ? w : Math.min(left, w))
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches
     setTimeout(() => colorBlock.current?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' }), 160)
   }
-  const resize = (w: number) => { setCapacity(w); setLeftGrams(Math.min(left, w)) }
+  const resize = (w: number) => { setCapacity(w); setLeftGrams(state === 'nuova' ? w : Math.min(left, w)) }
+  // Una bobina nuova è piena: se ne togli anche solo un po', vuol dire che è aperta.
+  const chooseState = (s: typeof state) => { setState(s); if (s === 'nuova') setLeftGrams(capacity) }
+  const chooseLeft = (g: number) => { setLeftGrams(g); if (g < capacity) setState('aperta') }
   const submit = () => {
     if (!chosen || !ready) return
     if (!fixed) localStorage.setItem(LAST, JSON.stringify({ brand: brand.trim(), type, min: existing ? memo.min : min }))
@@ -105,7 +108,7 @@ export function AddPage({ filamentId }: { filamentId?: string }) {
 
       <section className="block">
         <h2>Bobina</h2>
-        <Segmented label="Stato della bobina" value={state} onChange={setState} options={[
+        <Segmented label="Stato della bobina" value={state} onChange={chooseState} options={[
           ['nuova', <><SpoolIcon fill={1} color={colors[0]} sealed size={26} /> Nuova</>],
           ['aperta', <><SpoolIcon fill={0.6} color={colors[0]} size={26} /> Già aperta</>]]} />
         <div className="line">
@@ -114,16 +117,16 @@ export function AddPage({ filamentId }: { filamentId?: string }) {
             {[...new Set([...SIZES, capacity])].sort((a, b) => a - b).map((w) => <option key={w} value={w}>{grams(w)}</option>)}
           </select>
         </div>
-        {state === 'nuova'
-          ? <div className="line"><span>Quante uguali</span><Stepper label="Numero di bobine" value={count} onChange={setCount} step={1} min={1} max={50} /></div>
-          : <Dial name="Grammi rimasti" value={left} onChange={setLeftGrams} max={capacity} step={5} perTurn={250} fill={left / capacity} colors={colors} caption="Gira la bobina: quanto ne resta?" />}
+        <Dial name="Grammi nella bobina" value={left} onChange={chooseLeft} max={capacity} step={5} perTurn={250} fill={left / capacity} colors={colors}
+          caption={left === capacity ? 'Piena. Gira se ne hai di meno' : <>Ne resta il <b>{Math.round((left / capacity) * 100)}%</b></>} />
+        {state === 'nuova' && <div className="line"><span>Quante uguali</span><Stepper label="Numero di bobine" value={count} onChange={setCount} step={1} min={1} max={50} /></div>}
         {!existing && <div className="line"><span>Avvisami sotto</span><Stepper label="Scorta minima in grammi" unit="g" value={min} onChange={setMin} step={50} max={20000} /></div>}
       </section>
 
       <div className="submit">
         {existing && !fixed && <p className="hint">{label(existing)} c’è già: aggiungo la bobina alle altre.</p>}
         <button className="btn primary wide" disabled={!ready} onClick={submit}>
-          {!chosen ? 'Scegli un colore' : !chosen.name ? 'Scrivi il nome del colore' : state === 'nuova' ? `Aggiungi ${count === 1 ? 'bobina' : `${count} bobine`} da ${grams(capacity)}` : `Aggiungi bobina con ${grams(left)}`}
+          {!chosen ? 'Scegli un colore' : !left ? 'Imposta i grammi' : !chosen.name ? 'Scrivi il nome del colore' : state === 'nuova' ? `Aggiungi ${count === 1 ? 'bobina' : `${count} bobine`} da ${grams(capacity)}` : `Aggiungi bobina con ${grams(left)}`}
         </button>
       </div>
     </div>

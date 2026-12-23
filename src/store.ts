@@ -175,6 +175,15 @@ export function use(f: FilamentView, firstId: string, amount: number) {
   notify(`Tolti ${from}${tail}`, () => undoBatch(batch))
 }
 
+export function refill(f: FilamentView, spoolId: string, amount: number) {
+  const { doc } = state
+  const s = doc.spools.find((x) => x.id === spoolId)!
+  const batch = uid()
+  commit({ ...doc, moves: [...doc.moves, { id: uid(), batch, spoolId, delta: amount, kind: 'add', at: now() }] },
+    `${label(f)}: aggiunti ${grams(amount)} alla bobina ${s.n}`)
+  notify(`Aggiunti ${grams(amount)} alla bobina ${s.n}. Ora ha ${grams(remaining(state.doc, s))}`, () => undoBatch(batch))
+}
+
 export function setLeft(f: FilamentView, spoolId: string, target: number) {
   const { doc } = state
   const s = doc.spools.find((x) => x.id === spoolId)!

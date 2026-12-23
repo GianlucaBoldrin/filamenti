@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { grams, planUse, type FilamentView, type SpoolView } from '../model'
 import { presetOf } from '../presets'
-import { addSpools, label, remove, setLeft, setSealed, undoBatch, updateFilament, use, useStore } from '../store'
+import { addSpools, label, refill, remove, setLeft, setSealed, undoBatch, updateFilament, use, useStore } from '../store'
 import { ConfirmButton, PageHead, Segmented, Stepper } from '../ui/bits'
 import { Dial } from '../ui/Dial'
-import { Cart, Plus, SpoolIcon } from '../ui/icons'
+import { Cart, Minus, Plus, SpoolIcon } from '../ui/icons'
 import { Vase } from '../ui/Vase'
 
 export function DetailPage({ f }: { f: FilamentView }) {
@@ -20,7 +20,7 @@ export function DetailPage({ f }: { f: FilamentView }) {
           {f.low && <p className="low"><Cart size={17} /> Sotto la scorta di {grams(f.min)}: da ricomprare</p>}
         </div>
       </div>
-      {f.spools.length > 0 && <UsePanel f={f} />}
+      {f.spools.length + f.finished.length > 0 && <UsePanel f={f} />}
       <Spools f={f} />
       <section className="block">
         <h2>Scorta minima</h2>
@@ -38,31 +38,45 @@ export function DetailPage({ f }: { f: FilamentView }) {
 }
 
 function UsePanel({ f }: { f: FilamentView }) {
+  const [mode, setMode] = useState<'togli' | 'aggiungi'>(f.spools.length ? 'togli' : 'aggiungi')
   const [amount, setAmount] = useState(0)
   const [picked, setPicked] = useState('')
-  const first = f.spools.find((s) => s.id === picked) ?? f.spools[0]
-  const g = Math.min(amount, f.total)
-  const plan = planUse(f.spools, first.id, g)
-  const left = first.left - Math.min(g, first.left)
+  const adding = mode === 'aggiungi' || !f.spools.length
+  // Si può riempire anche una bobina finita, e per prima propongo una con spazio.
+  const choices = adding ? [...f.spools, ...f.finished] : f.spools
+  const spool = choices.find((s) => s.id === picked) ?? (adding ? choices.find((s) => s.left < s.capacity) : undefined) ?? choices[0]
+  const max = adding ? Math.max(0, spool.capacity - spool.left) : f.total
+  const g = Math.min(amount, max)
+  const plan = adding ? [] : planUse(f.spools, spool.id, g)
+  const left = adding ? spool.left + g : spool.left - Math.min(g, spool.left)
+  const confirm = () => {
+    if (adding) refill(f, spool.id, g)
+    else use(f, spool.id, g)
+    setAmount(0)
+  }
   return (
     <section className="block use">
-      <h2>Togli i grammi usati</h2>
+      <h2 className="sr">Togli o aggiungi grammi</h2>
+      <Segmented label="Azione" value={adding ? 'aggiungi' : 'togli'} onChange={(m) => { setMode(m); setAmount(0) }}
+        options={[['togli', <><Minus /> Togli</>], ['aggiungi', <><Plus /> Aggiungi</>]]} />
       <div className="use-grid">
-        <Dial name="Grammi da togliere" value={g} onChange={setAmount} max={f.total} step={1} perTurn={100} fill={left / first.capacity} colors={f.colors}
-          caption={<>Nella bobina {first.n} {left === 1 ? 'resta' : 'restano'} <b>{grams(left)}</b></>} />
+        <Dial name={adding ? 'Grammi da aggiungere' : 'Grammi da togliere'} value={g} onChange={setAmount} max={max} step={1} perTurn={100} fill={left / spool.capacity} colors={f.colors}
+          caption={adding ? <>La bobina {spool.n} arriva a <b>{grams(left)}</b></> : <>Nella bobina {spool.n} {left === 1 ? 'resta' : 'restano'} <b>{grams(left)}</b></>} />
         <div className="use-side">
-          <div className="picks" role="radiogroup" aria-label="Da quale bobina">
-            {f.spools.map((s) => (
-              <button key={s.id} role="radio" aria-checked={s.id === first.id} onClick={() => setPicked(s.id)}>
+          <div className="picks" role="radiogroup" aria-label={adding ? 'A quale bobina' : 'Da quale bobina'}>
+            {choices.map((s) => (
+              <button key={s.id} role="radio" aria-checked={s.id === spool.id} onClick={() => setPicked(s.id)}>
                 <SpoolIcon fill={s.left / s.capacity} color={f.colors[0]} sealed={s.sealed} size={30} />
-                <span>Bobina {s.n}<small>{s.sealed ? 'nuova' : 'aperta'}, {grams(s.left)}</small></span>
+                <span>Bobina {s.n}<small>{s.left === 0 ? 'finita' : `${s.sealed ? 'nuova' : 'aperta'}, ${grams(s.left)}`}</small></span>
               </button>
             ))}
           </div>
-          {plan.length > 1 && <p className="hint">La bobina {first.n} non basta: prendo {plan.map((p) => `${grams(p.grams)} dalla ${p.spool.n}`).join(' e ')}.</p>}
+          {adding && max === 0 && <p className="hint">La bobina {spool.n} è già piena. Per una bobina in più usa “Nuova da {grams(presetOf(f.type).weight)}” qui sotto.</p>}
+          {plan.length > 1 && <p className="hint">La bobina {spool.n} non basta: prendo {plan.map((p) => `${grams(p.grams)} dalla ${p.spool.n}`).join(' e ')}.</p>}
           {plan.some((p) => p.spool.sealed) && <p className="hint">La bobina {plan.filter((p) => p.spool.sealed).map((p) => p.spool.n).join(' e ')} è nuova: la segno come aperta.</p>}
-          <button className="btn primary wide" disabled={!g} onClick={() => { use(f, first.id, g); setAmount(0) }}>
-            {!g ? 'Gira la bobina per scegliere' : plan.length > 1 ? `Togli ${grams(g)} da ${plan.length} bobine` : `Togli ${grams(g)} dalla bobina ${first.n}`}
+          <button className="btn primary wide" disabled={!g} onClick={confirm}>
+            {max === 0 ? 'Bobina già piena' : !g ? 'Gira la bobina per scegliere' : adding ? `Aggiungi ${grams(g)} alla bobina ${spool.n}`
+              : plan.length > 1 ? `Togli ${grams(g)} da ${plan.length} bobine` : `Togli ${grams(g)} dalla bobina ${spool.n}`}
           </button>
         </div>
       </div>

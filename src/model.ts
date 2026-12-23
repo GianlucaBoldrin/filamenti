@@ -27,7 +27,7 @@ export interface Move {
   batch: string // i movimenti di una stessa azione si annullano insieme
   spoolId: string
   delta: number
-  kind: 'use' | 'set'
+  kind: 'use' | 'add' | 'set'
   at: string
   opened?: boolean // questa azione ha tolto il sigillo
 }

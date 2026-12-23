@@ -117,3 +117,12 @@ test('un file rovinato o un repository sbagliato non vengono mai sovrascritti', 
   expect(a.s.getState().syncError).toContain('non trovato')
   expect(file.sha).toBe(1)
 })
+
+test('aggiungere grammi a una bobina, e annullare', async () => {
+  const a = await device()
+  await a.act(() => a.s.addSpools(nero, { capacity: 1000, start: 600, sealed: false, count: 1 }))
+  await a.act(() => a.s.refill(a.f(), a.f().spools[0].id, 150))
+  expect(a.f().total).toBe(750)
+  await a.act(() => a.s.getState().toast!.undo!())
+  expect(a.f().total).toBe(600)
+})
