@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { check } from '../github'
-import { getState, importDoc, notify, setConfig, sync, useStore } from '../store'
-import { ConfirmButton, PageHead } from '../ui/bits'
+import { alertsOn } from '../model'
+import { getState, importDoc, notify, setAlerts, setConfig, sync, useStore } from '../store'
+import { ConfirmButton, Switch, TabHead } from '../ui/bits'
 
 const host = location.hostname.match(/^(.+)\.github\.io$/)?.[1] ?? ''
 
 export function SettingsPage() {
-  const { config, sync: status, syncError, list } = useStore()
+  const { config, sync: status, syncError, list, doc } = useStore()
   const [form, setForm] = useState({ owner: config?.owner ?? host, repo: config?.repo ?? 'filamenti-data', token: '' })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -38,9 +39,13 @@ export function SettingsPage() {
   }
 
   return (
-    <div className="settings">
-      <PageHead title="Impostazioni" />
-      <section className="block">
+    <div className="narrow settings">
+      <TabHead title="Impostazioni" />
+      <section className="panel">
+        <h2>Avvisi</h2>
+        <Switch on={alertsOn(doc)} onChange={setAlerts} hint="Se li spegni, nessun colore viene segnalato. Le soglie restano salvate.">Avvisi di scorta</Switch>
+      </section>
+      <section className="panel">
         <h2>Sincronizzazione</h2>
         {config ? <>
           <p>Collegato a <b>{config.owner}/{config.repo}</b>.</p>
@@ -60,7 +65,7 @@ export function SettingsPage() {
           </form>
         )}
       </section>
-      <section className="block">
+      <section className="panel">
         <h2>Backup</h2>
         <p className="muted">Un file con tutto l’inventario. Importandolo, i dati si uniscono a quelli presenti.</p>
         <div className="actions">

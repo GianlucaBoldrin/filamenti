@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react'
 import { grams } from '../model'
 import { BRANDS, GROUPS, PRESETS, presetOf } from '../presets'
-import { addSpools, label, useStore } from '../store'
-import { PageHead, Segmented, Stepper } from '../ui/bits'
+import { addSpools, autoTitle, label, useStore } from '../store'
+import { PageHead, Segmented, Stepper, Switch } from '../ui/bits'
 import { Dial } from '../ui/Dial'
 import { Plus, SpoolIcon } from '../ui/icons'
 import { Vase } from '../ui/Vase'
@@ -14,7 +14,7 @@ const last = (): { brand: string; type: string; min: number } => {
 }
 const SIZES = [250, 500, 750, 1000, 2000, 3000]
 
-export function AddPage({ filamentId }: { filamentId?: string }) {
+export function AddPage({ filamentId, back }: { filamentId?: string; back: string }) {
   const { list } = useStore()
   const fixed = list.find((f) => f.id === filamentId)
   const [memo] = useState(last)
@@ -29,6 +29,7 @@ export function AddPage({ filamentId }: { filamentId?: string }) {
   const [left, setLeftGrams] = useState(preset.weight)
   const [count, setCount] = useState(1)
   const [min, setMin] = useState(memo.min)
+  const [title, setTitle] = useState<string | null>(null) // null: segue la configurazione
 
   const chosen = fixed ? { name: fixed.name, colors: fixed.colors }
     : pick === -2 ? { name: own.name.trim(), colors: own.colors }
@@ -37,6 +38,7 @@ export function AddPage({ filamentId }: { filamentId?: string }) {
   const existing = fixed ?? (chosen && list.find((f) => f.type === type && same(f.brand, brand) && same(f.name, chosen.name)))
   const ready = !!chosen?.name && !!brand.trim() && left > 0
   const colors = chosen?.colors ?? ['#c9cecd']
+  const auto = chosen?.name ? autoTitle({ type, name: chosen.name }) : ''
 
   const colorBlock = useRef<HTMLElement>(null)
   const chooseType = (id: string) => {
@@ -52,20 +54,20 @@ export function AddPage({ filamentId }: { filamentId?: string }) {
   const submit = () => {
     if (!chosen || !ready) return
     if (!fixed) localStorage.setItem(LAST, JSON.stringify({ brand: brand.trim(), type, min: existing ? memo.min : min }))
-    const id = addSpools(existing ? { id: existing.id } : { brand: brand.trim(), type, name: chosen.name, colors: chosen.colors, min },
+    const id = addSpools(existing ? { id: existing.id } : { brand: brand.trim(), type, name: chosen.name, colors: chosen.colors, min, ...(title?.trim() && title.trim() !== auto && { title: title.trim() }) },
       state === 'nuova' ? { capacity, start: capacity, sealed: true, count } : { capacity, start: left, sealed: false, count: 1 })
     location.replace(`#/f/${id}`)
   }
 
   return (
-    <div className="add">
-      <PageHead title={fixed ? 'Altra bobina' : 'Nuovo filamento'} />
+    <div className="narrow add">
+      <PageHead back={back} title={<h1>{fixed ? 'Altra bobina' : 'Nuovo filamento'}</h1>} />
       {fixed ? (
-        <div className="hero"><Vase type={type} colors={fixed.colors} size={88} /><div><p className="total">{fixed.name}</p><p className="muted">{preset.name}, {fixed.brand}</p></div></div>
+        <div className="hero"><Vase type={type} colors={fixed.colors} size={88} /><div><h2>{label(fixed)}</h2><p className="muted">{grams(fixed.total)} in {fixed.spools.length === 1 ? '1 bobina' : `${fixed.spools.length} bobine`}</p></div></div>
       ) : <>
-        <section className="block">
+        <section className="panel">
           <h2>Tipo</h2>
-          <div className="scroller chips">
+          <div className="scroller">
             {GROUPS.map((g) => <button key={g} className="chip" aria-pressed={g === group} onClick={() => setGroup(g)}>{g}</button>)}
           </div>
           <div className="types" role="radiogroup" aria-label="Tipo di filamento">
@@ -82,7 +84,7 @@ export function AddPage({ filamentId }: { filamentId?: string }) {
           </label>
         </section>
 
-        <section className="block" ref={colorBlock}>
+        <section className="panel" ref={colorBlock}>
           <h2>Colore {chosen?.name && <span>{chosen.name}</span>}</h2>
           <div className="palette" role="radiogroup" aria-label={`Colori ${preset.name}`}>
             {preset.colors.map(([n, ...h], i) => (
@@ -103,10 +105,14 @@ export function AddPage({ filamentId }: { filamentId?: string }) {
               </div>
             </div>
           )}
+          {!existing && <label className="field">Nome
+            <input value={title ?? auto} placeholder="Si compila con tipo e colore" maxLength={60} onChange={(e) => setTitle(e.target.value)} onBlur={() => { if (!title?.trim() || title.trim() === auto) setTitle(null) }} />
+            {title !== null && auto && title !== auto && <button type="button" className="link" onClick={() => setTitle(null)}>Usa il nome automatico: {auto}</button>}
+          </label>}
         </section>
       </>}
 
-      <section className="block">
+      <section className="panel">
         <h2>Bobina</h2>
         <Segmented label="Stato della bobina" value={state} onChange={chooseState} options={[
           ['nuova', <><SpoolIcon fill={1} color={colors[0]} sealed size={26} /> Nuova</>],
@@ -120,8 +126,13 @@ export function AddPage({ filamentId }: { filamentId?: string }) {
         <Dial name="Grammi nella bobina" value={left} onChange={chooseLeft} max={capacity} step={5} perTurn={250} fill={left / capacity} colors={colors}
           caption={left === capacity ? 'Piena. Gira se ne hai di meno' : <>Ne resta il <b>{Math.round((left / capacity) * 100)}%</b></>} />
         {state === 'nuova' && <div className="line"><span>Quante uguali</span><Stepper label="Numero di bobine" value={count} onChange={setCount} step={1} min={1} max={50} /></div>}
-        {!existing && <div className="line"><span>Avvisami sotto</span><Stepper label="Scorta minima in grammi" unit="g" value={min} onChange={setMin} step={50} max={20000} /></div>}
       </section>
+
+      {!existing && <section className="panel">
+        <h2>Avviso di scorta</h2>
+        <Switch on={min > 0} onChange={(on) => setMin(on ? 300 : 0)} hint="Vale per il totale di questo colore, non per la singola bobina">Avvisami quando scarseggia</Switch>
+        {min > 0 && <div className="line"><span>Quando il totale scende sotto</span><Stepper label="Scorta minima in grammi" unit="g" value={min} onChange={setMin} step={50} min={50} max={20000} /></div>}
+      </section>}
 
       <div className="submit">
         {existing && !fixed && <p className="hint">{label(existing)} c’è già: aggiungo la bobina alle altre.</p>}

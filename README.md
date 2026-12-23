@@ -2,15 +2,19 @@
 
 Inventario personale dei filamenti per la stampa 3D, da iPhone e da computer.
 
-## Cosa fa la prima versione
+## Sezioni
 
-1. **Inserimento rapido**: tipo, colore e peso sono preimpostati sulla gamma Bambu Lab (bobina nuova = 1 kg, o 0,5/0,75 kg dove previsto). Si possono usare altre marche e altri colori.
-2. **Bobina girevole**: si gira col dito per scegliere i grammi. Orario aumenta, antiorario diminuisce; toccando il numero si scrive a mano.
-3. **Bobine separate**: ogni bobina ha il suo numero e il suo residuo; il totale del colore è sempre visibile.
-4. **Aggiunta e sottrazione**: "112 g" vengono tolti dalla bobina scelta; se non basta, il resto passa alla successiva. Ogni movimento si può annullare.
-5. **Nuove e aperte**: la stella indica una bobina sigillata, il filo che esce una aperta.
-6. **Scorta minima** per ogni filamento, con filtro "Da ricomprare".
-7. **Filtri**: colore, tipo, nuove/aperte, scorta, ricerca, ordine per quantità.
+- **Bobine**: una scheda per ogni bobina, con stato, grammi rimasti e simbolo nuova (stella) o aperta (filo che esce). Ricerca e filtri per colore, tipo e ordine.
+- **Colori**: ogni filamento con il totale e, sotto, le sue bobine. Filtro "Da ricomprare".
+- **Riepilogo**: scorte, bobine, colori più utilizzati, consumo per mese, scorta per colore e materiale.
+- **Impostazioni**: avvisi, collegamento a GitHub, backup.
+
+## Come funziona
+
+1. **Inserimento**: tipo, colore e peso sono preimpostati sulla gamma Bambu Lab; si possono usare altre marche e colori. Il nome si compila da solo e si può cambiare anche dopo.
+2. **Bobina girevole**: si gira col dito per togliere o aggiungere grammi; toccando il numero si scrive a mano. Se una bobina non basta, il resto passa alla successiva. Ogni movimento si può annullare.
+3. **Avvisi di scorta**: valgono per il totale del colore, mai per la singola bobina. Si spengono colore per colore o tutti insieme.
+4. **Consumi**: nel riepilogo contano solo i grammi tolti, non le correzioni.
 
 ## Dove stanno i dati
 

@@ -5,9 +5,10 @@ export interface Filament {
   id: string
   brand: string
   type: string // chiave in presets.ts
-  name: string
+  name: string // nome del colore
+  title?: string // nome scelto a mano; se manca si compone da tipo e colore
   colors: string[]
-  min: number // grammi sotto i quali va ricomprato; 0 = nessun avviso
+  min: number // grammi totali sotto i quali avvisare; 0 = nessun avviso per questo colore
   updatedAt: string
 }
 
@@ -38,27 +39,35 @@ export interface Doc {
   spools: Spool[]
   moves: Move[]
   deleted: Record<string, string>
+  prefs?: { alerts: boolean; updatedAt: string }
 }
 
 export const emptyDoc = (): Doc => ({ schema: 1, filaments: [], spools: [], moves: [], deleted: {} })
 
 export const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('')
 
-export function remaining(doc: Doc, spool: Spool): number {
+/** Somma grezza: può scendere sotto zero se due dispositivi hanno tolto gli stessi grammi. */
+export function balance(doc: Doc, spool: Spool): number {
   let g = spool.start
   for (const m of doc.moves) if (m.spoolId === spool.id) g += m.delta
-  return Math.max(0, g)
+  return g
 }
+export const remaining = (doc: Doc, spool: Spool) => Math.max(0, balance(doc, spool))
 
 export interface SpoolView extends Spool { left: number }
 export interface FilamentView extends Filament {
   spools: SpoolView[] // con filamento, nell'ordine in cui conviene usarle
   finished: SpoolView[]
   total: number
-  low: boolean
+  low: boolean // da segnalare: vale per il colore intero, mai per la singola bobina
+  status: Status
 }
+export type Status = 'disponibile' | 'esaurimento' | 'finito'
+
+export const alertsOn = (doc: Doc) => doc.prefs?.alerts ?? true
 
 export function views(doc: Doc): FilamentView[] {
+  const alerts = alertsOn(doc)
   const left = new Map(doc.spools.map((s) => [s.id, s.start]))
   for (const m of doc.moves) if (left.has(m.spoolId)) left.set(m.spoolId, left.get(m.spoolId)! + m.delta)
   const byFilament = new Map<string, SpoolView[]>()
@@ -72,7 +81,9 @@ export function views(doc: Doc): FilamentView[] {
     const spools = all.filter((s) => s.left > 0)
       .sort((a, b) => Number(a.sealed) - Number(b.sealed) || a.left - b.left || a.n - b.n)
     const total = spools.reduce((t, s) => t + s.left, 0)
-    return { ...f, spools, finished: all.filter((s) => s.left <= 0), total, low: total < f.min }
+    const low = alerts && f.min > 0 && total < f.min
+    const status: Status = total <= 0 ? 'finito' : low ? 'esaurimento' : 'disponibile'
+    return { ...f, spools, finished: all.filter((s) => s.left <= 0).sort((a, b) => a.n - b.n), total, low, status }
   })
 }
 
@@ -98,7 +109,8 @@ export function merge(a: Doc, b: Doc): Doc {
     for (const item of [...x, ...y]) {
       if (deleted[item.id]) continue
       const old = map.get(item.id)
-      if (!old || stamp(item) > stamp(old)) map.set(item.id, item)
+      // A parità di istante decide il contenuto, così ogni dispositivo sceglie la stessa copia.
+      if (!old || stamp(item) > stamp(old) || (stamp(item) === stamp(old) && JSON.stringify(item) > JSON.stringify(old))) map.set(item.id, item)
     }
     return [...map.values()].sort((p, q) => (p.id < q.id ? -1 : 1))
   }
@@ -107,7 +119,8 @@ export function merge(a: Doc, b: Doc): Doc {
   const spools = join(a.spools, b.spools, (s) => s.updatedAt).filter((s) => fids.has(s.filamentId))
   const sids = new Set(spools.map((s) => s.id))
   const moves = join(a.moves, b.moves, (m) => m.at).filter((m) => sids.has(m.spoolId))
-  return { schema: 1, filaments, spools, moves, deleted }
+  const prefs = [a.prefs, b.prefs].filter((p) => !!p).sort((p, q) => (p.updatedAt < q.updatedAt ? 1 : -1))[0]
+  return { schema: 1, filaments, spools, moves, deleted, ...(prefs && { prefs }) }
 }
 
 /** Forma stabile, per capire se due copie hanno lo stesso contenuto. */
@@ -165,7 +178,53 @@ export function rgb(hex: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
 }
 
+// --- riepilogo ----------------------------------------------------------------
+
+export interface Stats {
+  total: number
+  available: number
+  sealed: number
+  opened: number
+  finished: number
+  used: number
+  used30: number
+  topUsed: { f: FilamentView; grams: number }[]
+  months: { key: string; grams: number }[]
+}
+
+const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+
+export function stats(doc: Doc, list: FilamentView[], today = new Date()): Stats {
+  const owner = new Map(doc.spools.map((s) => [s.id, s.filamentId]))
+  const byFilament = new Map<string, number>()
+  const months = Array.from({ length: 6 }, (_, i) => ({ key: monthKey(new Date(today.getFullYear(), today.getMonth() - 5 + i, 1)), grams: 0 }))
+  const since = today.getTime() - 30 * 864e5
+  let used = 0, used30 = 0
+  for (const m of doc.moves) {
+    if (m.kind !== 'use') continue // correzioni e aggiunte non sono consumo
+    const g = -m.delta, at = new Date(m.at), fid = owner.get(m.spoolId)
+    if (!fid) continue
+    used += g
+    if (at.getTime() >= since) used30 += g
+    byFilament.set(fid, (byFilament.get(fid) ?? 0) + g)
+    const month = months.find((x) => x.key === monthKey(at))
+    if (month) month.grams += g
+  }
+  const spools = list.flatMap((f) => f.spools)
+  return {
+    total: spools.reduce((t, s) => t + s.left, 0),
+    available: list.filter((f) => f.total > 0).length,
+    sealed: spools.filter((s) => s.sealed).length,
+    opened: spools.filter((s) => !s.sealed).length,
+    finished: list.reduce((t, f) => t + f.finished.length, 0),
+    used, used30, months,
+    topUsed: list.filter((f) => byFilament.has(f.id)).map((f) => ({ f, grams: byFilament.get(f.id)! })).sort((a, b) => b.grams - a.grams),
+  }
+}
+
 // --- testo ------------------------------------------------------------------
 
 const nf = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 2, useGrouping: false })
+/** Legge i grammi scritti a mano: "112,5" vale 112 e "1.000" vale 1000. */
+export const parseGrams = (s: string) => Number(s.replace(/\.(?=\d{3}(\D|$))/g, '').split(/[.,]/)[0].replace(/\D/g, '')) || 0
 export const grams = (g: number) => (g >= 1000 ? `${nf.format(g / 1000)} kg` : `${nf.format(g)} g`)

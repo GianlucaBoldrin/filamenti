@@ -126,3 +126,45 @@ test('aggiungere grammi a una bobina, e annullare', async () => {
   await a.act(() => a.s.getState().toast!.undo!())
   expect(a.f().total).toBe(600)
 })
+
+test('annullare il primo uso non richiude una bobina usata di nuovo dopo', async () => {
+  const a = await device()
+  await a.act(() => a.s.addSpools(nero, full))
+  await a.act(() => a.s.use(a.f(), a.f().spools[0].id, 100))
+  const undoFirst = a.s.getState().toast!.undo!
+  await a.act(() => a.s.use(a.f(), a.f().spools[0].id, 50))
+  await a.act(undoFirst)
+  expect(a.f().spools[0]).toMatchObject({ left: 950, sealed: false })
+})
+
+test('correggere una bobina nuova la apre, e annullare la richiude', async () => {
+  const a = await device()
+  await a.act(() => a.s.addSpools(nero, full))
+  await a.act(() => a.s.setLeft(a.f(), a.f().spools[0].id, 700))
+  expect(a.f().spools[0]).toMatchObject({ left: 700, sealed: false })
+  await a.act(() => a.s.getState().toast!.undo!())
+  expect(a.f().spools[0]).toMatchObject({ left: 1000, sealed: true })
+})
+
+test('conto finito sotto zero: aggiunte e correzioni danno il valore promesso', async () => {
+  const a = await device()
+  await a.act(() => a.s.addSpools(nero, { capacity: 1000, start: 100, sealed: false, count: 1 }))
+  const spoolId = a.f().spools[0].id
+  const m = (id: string) => ({ id, batch: id, spoolId, delta: -100, kind: 'use' as const, at: '2026-01-01T00:00:00Z' })
+  await a.act(() => a.s.importDoc(JSON.stringify({ ...a.s.getState().doc, moves: [m('x'), m('y')] })))
+  expect(a.f().total).toBe(0)
+  await a.act(() => a.s.refill(a.f(), spoolId, 200))
+  expect(a.f().total).toBe(200)
+  await a.act(() => a.s.setLeft(a.f(), spoolId, 350))
+  expect(a.f().total).toBe(350)
+})
+
+test('nome automatico, modificato e ripristinato; memoria rovinata non blocca l’avvio', async () => {
+  const a = await device(new Map([['filamenti:config', '{rotto'], ['filamenti:pending', 'x']]))
+  await a.act(() => a.s.addSpools(nero, full))
+  expect(a.s.label(a.f())).toBe('PLA Basic Nero più')
+  await a.act(() => a.s.rename(a.f(), '  Nero officina '))
+  expect(a.s.label(a.f())).toBe('Nero officina')
+  await a.act(() => a.s.rename(a.f(), 'PLA Basic Nero più'))
+  expect(a.f().title).toBeUndefined()
+})

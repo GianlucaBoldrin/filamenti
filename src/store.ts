@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { ConflictError, load, save, type Config } from './github'
 import {
-  canonical, emptyDoc, grams, merge, parseDoc, planUse, remaining, uid, views,
+  balance, canonical, emptyDoc, grams, merge, parseDoc, planUse, remaining, uid, views,
   type Doc, type Filament, type FilamentView, type Move, type Spool,
 } from './model'
 import { presetOf } from './presets'
@@ -24,8 +24,9 @@ function initialDoc(): Doc {
   const raw = read(DOC)
   try { return raw ? parseDoc(raw) : emptyDoc() } catch { return emptyDoc() }
 }
+const parsed = <T,>(k: string, fallback: T): T => { try { return JSON.parse(read(k) ?? 'null') ?? fallback } catch { return fallback } }
 const doc0 = initialDoc()
-const config0: Config | null = JSON.parse(read(CONFIG) ?? 'null')
+const config0 = parsed<Config | null>(CONFIG, null)
 
 let state: State = { doc: doc0, list: views(doc0), config: config0, sync: config0 ? 'syncing' : 'off', syncError: '', toast: null }
 const listeners = new Set<() => void>()
@@ -34,7 +35,7 @@ export const getState = () => state
 export const useStore = () => useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l) }, getState)
 
 // Messaggi dei commit non ancora arrivati su GitHub: sopravvivono alla chiusura dell'app.
-let pending: string[] = JSON.parse(read(PENDING) ?? '[]')
+let pending = parsed<string[]>(PENDING, [])
 const storePending = () => localStorage.setItem(PENDING, JSON.stringify(pending))
 
 function setDoc(doc: Doc) {
@@ -133,7 +134,8 @@ export function startSync() {
 // --- azioni ---------------------------------------------------------------------
 
 const now = () => new Date().toISOString()
-export const label = (f: Pick<Filament, 'type' | 'name'>) => `${presetOf(f.type).name} ${f.name}`
+export const autoTitle = (f: Pick<Filament, 'type' | 'name'>) => `${presetOf(f.type).name} ${f.name}`
+export const label = (f: Pick<Filament, 'type' | 'name' | 'title'>) => f.title || autoTitle(f)
 
 export function addSpools(
   target: { id: string } | Omit<Filament, 'id' | 'updatedAt'>,
@@ -179,7 +181,8 @@ export function refill(f: FilamentView, spoolId: string, amount: number) {
   const { doc } = state
   const s = doc.spools.find((x) => x.id === spoolId)!
   const batch = uid()
-  commit({ ...doc, moves: [...doc.moves, { id: uid(), batch, spoolId, delta: amount, kind: 'add', at: now() }] },
+  const delta = amount - Math.min(0, balance(doc, s)) // se il conto era sotto zero, prima lo riporta a zero
+  commit({ ...doc, moves: [...doc.moves, { id: uid(), batch, spoolId, delta, kind: 'add', at: now() }] },
     `${label(f)}: aggiunti ${grams(amount)} alla bobina ${s.n}`)
   notify(`Aggiunti ${grams(amount)} alla bobina ${s.n}. Ora ha ${grams(remaining(state.doc, s))}`, () => undoBatch(batch))
 }
@@ -187,10 +190,14 @@ export function refill(f: FilamentView, spoolId: string, amount: number) {
 export function setLeft(f: FilamentView, spoolId: string, target: number) {
   const { doc } = state
   const s = doc.spools.find((x) => x.id === spoolId)!
-  const delta = target - remaining(doc, s)
-  if (!delta) return
-  const batch = uid()
-  commit({ ...doc, moves: [...doc.moves, { id: uid(), batch, spoolId, delta, kind: 'set', at: now() }] },
+  if (target === remaining(doc, s)) return
+  const delta = target - balance(doc, s), batch = uid(), at = now()
+  const opened = s.sealed && target < s.capacity // una bobina non più piena non è più sigillata
+  commit({
+    ...doc,
+    moves: [...doc.moves, { id: uid(), batch, spoolId, delta, kind: 'set', at, ...(opened && { opened }) }],
+    spools: opened ? doc.spools.map((x) => (x.id === spoolId ? { ...x, sealed: false, updatedAt: at } : x)) : doc.spools,
+  },
     `${label(f)}: bobina ${s.n} corretta a ${grams(target)}`)
   notify(`Bobina ${s.n} corretta: ${grams(target)}`, () => undoBatch(batch))
 }
@@ -200,7 +207,9 @@ export function undoBatch(batch: string) {
   const gone = doc.moves.filter((m) => m.batch === batch)
   if (!gone.length) return
   const at = now()
-  const reseal = new Set(gone.filter((m) => m.opened).map((m) => m.spoolId))
+  // Il sigillo torna solo se quella bobina non è stata toccata da altre azioni.
+  const touched = new Set(doc.moves.filter((m) => m.batch !== batch).map((m) => m.spoolId))
+  const reseal = new Set(gone.filter((m) => m.opened && !touched.has(m.spoolId)).map((m) => m.spoolId))
   const doc2 = { ...doc, spools: doc.spools.map((s) => (reseal.has(s.id) ? { ...s, sealed: true, updatedAt: at } : s)) }
   remove(gone.map((m) => m.id), 'Movimento annullato', doc2)
   notify('Movimento annullato')
@@ -215,6 +224,16 @@ export function remove(ids: string[], message: string, base = state.doc) {
 export function updateFilament(id: string, patch: Partial<Filament>, message: string) {
   const { doc } = state
   commit({ ...doc, filaments: doc.filaments.map((f) => (f.id === id ? { ...f, ...patch, updatedAt: now() } : f)) }, message)
+}
+
+export function rename(f: FilamentView, text: string) {
+  const title = text.trim()
+  const next = title && title !== autoTitle(f) ? title : undefined
+  if (next !== f.title) updateFilament(f.id, { title: next }, `${label(f)}: rinominato in ${next ?? autoTitle(f)}`)
+}
+
+export function setAlerts(alerts: boolean) {
+  commit({ ...state.doc, prefs: { alerts, updatedAt: now() } }, alerts ? 'Avvisi attivati' : 'Avvisi disattivati')
 }
 
 export function setSealed(f: FilamentView, spoolId: string, sealed: boolean) {

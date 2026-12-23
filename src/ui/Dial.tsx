@@ -1,4 +1,5 @@
 import { useId, useRef, type PointerEvent, type ReactNode } from 'react'
+import { parseGrams } from '../model'
 import { Minus, Plus } from './icons'
 
 const C = 160, RIM = 154, FULL = 137, HUB = 74
@@ -89,7 +90,7 @@ export function Dial({ value, onChange, max, step, perTurn, fill, colors, name, 
             <input type="text" inputMode="numeric" value={value} aria-label={`${name}, in grammi`}
               onFocus={(e) => e.target.select()}
               onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
-              onChange={(e) => onChange(clamp(Number(e.target.value.replace(/\D/g, ''))))} />
+              onChange={(e) => onChange(clamp(parseGrams(e.target.value)))} />
             <span>grammi</span>
           </label>
         </div>

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { canonical, emptyDoc, family, grams, merge, planUse, views, type Doc } from './model'
+import { canonical, emptyDoc, family, grams, merge, parseGrams, planUse, stats, views, type Doc } from './model'
 import { PRESETS } from './presets'
 
 const t = (n: number) => `2026-01-01T00:00:0${n}.000Z`
@@ -55,4 +55,35 @@ test('famiglie di colore e preset validi', () => {
     expect(n).toBeTruthy()
     for (const x of h) expect(x).toMatch(/^#[0-9a-f]{6}$/)
   }
+})
+
+test('avvisi: per colore, disattivabili uno per uno o tutti', () => {
+  const d = black()
+  d.filaments[0].min = 3000
+  expect(views(d)[0].status).toBe('esaurimento')
+  expect(views({ ...d, prefs: { alerts: false, updatedAt: t(1) } })[0]).toMatchObject({ low: false, status: 'disponibile' })
+  d.filaments[0].min = 0
+  expect(views(d)[0].status).toBe('disponibile')
+  expect(views({ ...d, spools: [] })[0]).toMatchObject({ low: false, status: 'finito' })
+})
+
+test('la scelta sugli avvisi più recente vince su ogni dispositivo', () => {
+  const on = { ...black(), prefs: { alerts: true, updatedAt: t(1) } }, off = { ...black(), prefs: { alerts: false, updatedAt: t(2) } }
+  expect(merge(on, off).prefs!.alerts).toBe(false)
+  expect(canonical(merge(on, off))).toBe(canonical(merge(off, on)))
+  expect(merge(black(), off).prefs!.alerts).toBe(false)
+  expect(canonical(black())).not.toBe(canonical(off))
+})
+
+test('statistiche: contano solo i grammi usati, nel mese giusto', () => {
+  const at = (iso: string, id: string, delta: number, kind: 'use' | 'add' | 'set' = 'use') => ({ id, batch: id, spoolId: 's2', delta, kind, at: iso })
+  const d = { ...black(), moves: [at('2026-01-10T12:00:00Z', 'a', -100), at('2025-12-20T12:00:00Z', 'b', -50), at('2025-06-20T12:00:00Z', 'c', -30), at('2026-01-11T12:00:00Z', 'd', 40, 'add'), at('2026-01-11T12:00:00Z', 'e', -7, 'set')] }
+  const s = stats(d, views(d), new Date('2026-01-31T12:00:00Z'))
+  expect(s).toMatchObject({ used: 180, used30: 100, available: 1, sealed: 1, opened: 2, finished: 0, total: 2553 })
+  expect(s.months.map((m) => [m.key, m.grams])).toEqual([['2025-08', 0], ['2025-09', 0], ['2025-10', 0], ['2025-11', 0], ['2025-12', 50], ['2026-01', 100]])
+  expect(s.topUsed[0].grams).toBe(180)
+})
+
+test('grammi scritti a mano', () => {
+  expect(['112', '112,5', '1.000', '12.5', '', 'abc', '1.250,9'].map(parseGrams)).toEqual([112, 112, 1000, 12, 0, 0, 1250])
 })

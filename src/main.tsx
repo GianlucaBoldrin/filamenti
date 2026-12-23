@@ -7,11 +7,14 @@ import { startSync } from './store'
 
 startSync()
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  void navigator.serviceWorker.register('./sw.js')
-  // Alla prima visita i file sono già stati scaricati: li metto da parte subito per l'uso senza rete.
+  navigator.serviceWorker.register('./sw.js').catch(() => {}) // senza, l'app funziona lo stesso ma solo con la rete
+  // Alla prima visita i file sono già stati scaricati: li metto da parte per l'uso senza rete e tolgo quelli superati.
   void navigator.serviceWorker.ready.then(async () => {
-    const files = performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.startsWith(location.origin) && !u.endsWith('sw.js'))
-    await (await caches.open('filamenti-v1')).addAll(['./', ...new Set(files)])
+    await document.fonts.load('1rem "Hanken Grotesk Variable"') // il carattere arriva dopo la prima schermata
+    const files = new Set(performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.startsWith(new URL('./assets/', location.href).href)))
+    const cache = await caches.open('filamenti-v2')
+    await cache.addAll(['./', ...files])
+    for (const r of await cache.keys()) if (r.url.includes('/assets/') && !files.has(r.url)) await cache.delete(r)
   }).catch(() => {})
 }
 void navigator.storage?.persist?.()
