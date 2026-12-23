@@ -6,16 +6,18 @@ export type Finish =
   | 'glow' | 'wood' | 'translucent' | 'fiber' | 'foam' | 'rubber' | 'support'
 
 type V3 = [number, number, number]
-const LOBES = 5, TWIST = 1.5
+// Quattro coste che salgono ritorte: ognuna ha un lato stretto e uno largo, con lo spigolo in mezzo.
+const RIBS = 4, TWIST = 2.6, PHASE = 1.25, DEPTH = 0.24, NARROW = 0.35, HEIGHT = 1.9
 
 function radius(v: number, th: number) {
-  const body = 0.47 + 0.4 * Math.pow(Math.sin(Math.PI * Math.min(1, Math.max(0, v * 0.96 + 0.02))), 0.8)
-  const phase = Math.abs(Math.sin(((th + v * TWIST) * LOBES) / 2))
-  return body * (0.86 + 0.19 * Math.pow(phase, 0.75))
+  const body = 0.4 + 0.6 * Math.pow(Math.sin(Math.PI * Math.min(1, Math.max(0, v))), 0.8)
+  const turn = ((th + (v - 0.5) * TWIST + PHASE) * RIBS) / (2 * Math.PI), f = turn - Math.floor(turn)
+  const rib = f < NARROW ? f / NARROW : (1 - f) / (1 - NARROW)
+  return 0.97 * body * (1 - DEPTH + DEPTH * Math.pow(rib, 0.7))
 }
 const point = (v: number, th: number): V3 => {
   const r = radius(v, th)
-  return [r * Math.sin(th), (v - 0.5) * 1.72, r * Math.cos(th)]
+  return [r * Math.sin(th), (v - 0.5) * HEIGHT, r * Math.cos(th)]
 }
 
 interface Geo { size: number; z: Float32Array; n: Float32Array; uv: Float32Array }
@@ -27,10 +29,10 @@ function geometry(size: number): Geo {
   const z = new Float32Array(size * size).fill(-9)
   const n = new Float32Array(size * size * 3)
   const uv = new Float32Array(size * size * 2)
-  const half = size / 2, scale = half * 1.0
+  const half = size / 2, scale = half
   const steps = size * 4
   for (let y = 0; y < size; y++) {
-    const v = (y + 0.5 - half) / scale / 1.72 + 0.5
+    const v = (y + 0.5 - half) / scale / HEIGHT + 0.5
     if (v < 0 || v > 1) continue
     for (let i = 0; i <= steps; i++) {
       const th = -Math.PI / 1.7 + (i / steps) * ((2 * Math.PI) / 1.7)
